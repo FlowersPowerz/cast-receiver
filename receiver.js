@@ -139,6 +139,18 @@ playerManager.setMessageInterceptor(
   }
 );
 
+// Asked for each item right before its player is made, the preloaded one included, and for that item alone.
+playerManager.setMediaPlaybackInfoHandler(function (request, config) {
+  const player = innerPlayerOrNull();
+  // One shaka player serves the whole session and merges what it is given: the keys of the item before would stay.
+  if (player) player.configure({ drm: { clearKeys: undefined } });
+  const data = (request.media && request.media.customData) || {};
+  if (data.kind === 'music' && isNonEmptyObject(data.clearkeys)) {
+    config.shakaConfig = { drm: { clearKeys: Object.assign({}, data.clearkeys) } };
+  }
+  return config;
+});
+
 // --- Music. Headers of the item on air, and its ReplayGain as the media element's volume: attenuation only, so the
 // system volume and the peak are never exceeded.
 let musicHeaders = {};
@@ -316,7 +328,7 @@ playerManager.addEventListener(cast.framework.events.EventType.PLAYER_LOAD_COMPL
 
 // Bumped on every deploy: Pages caches ~10 min, and without this the sender log cannot say
 // WHICH receiver actually ran — that ambiguity already cost one round of debugging.
-const RECEIVER_V = 16;
+const RECEIVER_V = 17;
 
 // The receiver's own eyes, sent to the sender: devtools is not reachable on every device.
 function debugToSender(payload) {
@@ -365,7 +377,8 @@ context.addCustomMessageListener(CHANNEL_NS, function (event) {
 playerManager.addEventListener(cast.framework.events.EventType.ERROR, function (event) {
   console.error('playback error', event.detailedErrorCode, event.error);
   var detail = null;
-  try { detail = JSON.stringify(event.error).slice(0, 400); } catch (e) {}
+  // shaka asks for inline keys at a data: url that spells them: it never reaches the sender's log.
+  try { detail = JSON.stringify(event.error).replace(/data:[^"\\]*/g, 'data:').slice(0, 400); } catch (e) {}
   debugToSender({ what: 'error', code: event.detailedErrorCode || 0, reason: event.reason || null, detail: detail });
 });
 
